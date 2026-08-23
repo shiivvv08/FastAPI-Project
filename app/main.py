@@ -1,7 +1,10 @@
 from fastapi import FastAPI , HTTPException , Depends 
-from database import engine , session_local
-import models , schemas
+from app.database import engine , session_local , get_db
+import app.models as models , app.schemas as schemas
 from sqlalchemy.orm import Session
+from app.models import User
+from app.auth import create_access_token , verify_token , hash_password , verify_password
+from app.schemas import user_login , user_response
 
 models.Base.metadata.create_all(bind=engine)
 
@@ -86,6 +89,60 @@ def delete_blog(id : int, db : Session = Depends(get_db)):
     
     
     
+@app.post("/user" )
+def create_user(user : schemas.usercreate , db : Session = Depends(get_db)):
+    
+    existing_user = db.query(User).filter(User.email == user.email).first()
+    
+    if existing_user:
+        raise HTTPException(
+            #"message" : "please use another email "
+            status_code=409,
+            detail="user already exist"
+            
+        )
+    
+    hashed_password = hash_password(user.password)
+    
+    new_user = User(
+        username = user.username,
+        age = user.age ,
+        email = user.email,
+        password = hashed_password
+    )
+    
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+    
+    return new_user
 
+@app.post("/login")
+def login(user : schemas.user_login , db : Session = Depends(get_db)):
     
+    existing_user = db.query(User).filter(User.email == user.email).first()
     
+    if not existing_user:
+        raise HTTPException(
+            status_code=404,
+            detail="user not found"
+        )
+        
+    if not verify_password(user.password, existing_user.password):
+        raise HTTPException(
+            status_code=401,
+            detail="invalid password"
+        )
+    
+    # if existing_user.password != user.password:
+    #     raise HTTPException(
+    #         status_code=401,
+    #         detail="invalid password"
+    #     )
+    
+    access_token = create_access_token(data={"sub": existing_user.email})
+    
+    return {
+        "access_token": access_token,
+        "token_type": "bearer"
+    }
